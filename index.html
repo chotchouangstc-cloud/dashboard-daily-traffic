@@ -1,0 +1,1069 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Dashboard ปริมาณจราจรรายวัน (M9)</title>
+    
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    
+    <!-- Google Fonts: Prompt & Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700&family=Prompt:wght@300;400;500;600;700&display=swap" rel="stylesheet">
+    
+    <!-- Chart.js สำหรับสร้างกราฟ -->
+    <script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+    
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+
+    <style>
+        body {
+            font-family: 'Prompt', 'Inter', sans-serif;
+            background-color: #f8fafc;
+        }
+        /* Custom Scrollbar สำหรับตาราง */
+        ::-webkit-scrollbar {
+            width: 6px;
+            height: 6px;
+        }
+        ::-webkit-scrollbar-track {
+            background: #f1f5f9;
+        }
+        ::-webkit-scrollbar-thumb {
+            background: #cbd5e1;
+            border-radius: 9999px;
+        }
+        ::-webkit-scrollbar-thumb:hover {
+            background: #94a3b8;
+        }
+    </style>
+</head>
+<body class="text-slate-800 antialiased min-h-screen flex flex-col">
+
+    <!-- Navbar / Header -->
+    <header class="bg-white border-b border-slate-200 sticky top-0 z-30 shadow-sm">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-4">
+            <div class="flex flex-col md:flex-row md:items-center md:justify-between gap-4">
+                
+                <!-- Title & Live Status -->
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 bg-indigo-600 text-white rounded-xl shadow-md shadow-indigo-200">
+                        <i data-lucide="bar-chart-2" class="w-6 h-6"></i>
+                    </div>
+                    <div>
+                        <div class="flex items-center gap-2.5">
+                            <h1 id="headerTitle" class="text-xl sm:text-2xl font-bold text-slate-900 tracking-tight">ปริมาณจราจร (รายวัน) M9</h1>
+                            <button type="button" id="liveBadge" onclick="fetchJSONPData(true)" class="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-xs font-medium bg-indigo-50 text-indigo-700 border border-indigo-200 hover:bg-indigo-100 active:scale-95 transition-all cursor-pointer" title="คลิกเพื่ออัปเดตข้อมูลจาก Google Sheets">
+                                <span class="w-2 h-2 rounded-full bg-indigo-500"></span>
+                                <i data-lucide="refresh-cw" id="refreshIcon" class="w-3 h-3"></i>
+                                <span>JSONP Ready</span>
+                            </button>
+                        </div>
+                        <p class="text-xs sm:text-sm text-slate-500 mt-0.5" id="lastUpdated">กำลังเชื่อมต่อข้อมูลจาก Google Sheets...</p>
+                    </div>
+                </div>
+
+                <!-- Controls: เลือกเดือน, เลือก Sheet & ปุ่มแก้ไขข้อมูล -->
+                <div class="flex flex-wrap items-center gap-3">
+                    <!-- ตัวเลือกเดือน -->
+                    <div class="relative flex-1 sm:flex-initial min-w-[180px]">
+                        <label for="monthSelector" class="sr-only">เลือกเดือน</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <i data-lucide="calendar" class="w-4 h-4"></i>
+                            </div>
+                            <select id="monthSelector" onchange="handleMonthChange()" class="block w-full pl-9 pr-8 py-2.5 text-sm font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors cursor-pointer">
+                                <option value="ALL">กำลังโหลดเดือน...</option>
+                            </select>
+                        </div>
+                    </div>
+                    <!-- ตัวเลือก Sheet (M9 / M81 / M6) -->
+                    <div class="relative flex-1 sm:flex-initial min-w-[170px]">
+                        <label for="sheetSelector" class="sr-only">เลือก Sheet</label>
+                        <div class="relative">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                            </div>
+                            <select id="sheetSelector" onchange="handleSheetChange()" class="block w-full pl-9 pr-8 py-2.5 text-sm font-medium text-slate-700 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 transition-colors cursor-pointer">
+                                <option value="M9" selected>สายทาง M9</option>
+                                <option value="M81">สายทาง M81</option>
+                                <option value="M6">สายทาง M6</option>
+                            </select>
+                        </div>
+                    </div>
+
+                    <!-- Edit Data Button (เปิด Google Sheet เพื่อแก้ไข) -->
+                    <button type="button" onclick="openGoogleSheetForEdit()" class="inline-flex items-center justify-center p-2.5 rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition-all shadow-sm shadow-emerald-200" title="แก้ไขข้อมูล" aria-label="แก้ไขข้อมูล">
+                        <i data-lucide="external-link" class="w-4 h-4"></i>
+                    </button>
+
+                    <!-- Export CSV Button (ดาวน์โหลดข้อมูลตามตัวกรองเป็น CSV) -->
+                    <button type="button" onclick="exportTableToCSV()" class="inline-flex items-center justify-center p-2.5 rounded-xl bg-slate-800 text-white hover:bg-slate-900 active:scale-95 transition-all shadow-sm" title="Export CSV" aria-label="Export CSV">
+                        <i data-lucide="download" class="w-4 h-4"></i>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </header>
+
+    <!-- Main Content -->
+    <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-6 space-y-6">
+
+        <!-- Error / Warning Banner (ซ่อนไว้เป็นค่าเริ่มต้น) -->
+        <div id="alertBox" class="hidden bg-amber-50 border-l-4 border-amber-500 p-4 rounded-xl shadow-sm">
+            <div class="flex items-start gap-3">
+                <i data-lucide="alert-triangle" class="w-5 h-5 text-amber-600 mt-0.5 flex-shrink-0"></i>
+                <div class="flex-1">
+                    <h3 class="text-sm font-semibold text-amber-800" id="alertTitle">แจ้งเตือนการเชื่อมต่อ</h3>
+                    <p class="text-sm text-amber-700 mt-1" id="alertMessage"></p>
+                </div>
+            </div>
+        </div>
+
+        <!-- Loading Skeleton -->
+        <div id="loadingState" class="py-20 flex flex-col items-center justify-center text-center">
+            <div class="w-12 h-12 border-4 border-indigo-200 border-t-indigo-600 rounded-full animate-spin mb-4"></div>
+            <p class="text-slate-600 font-medium" id="loadingText">กำลังสตรีมข้อมูลผ่าน JSONP จาก Sheet M9...</p>
+            <p class="text-xs text-slate-400 mt-1">โปรดตรวจสอบว่า Google Sheet เปิดสิทธิ์การเข้าถึงเป็น "ทุกคนที่มีลิงก์สามารถดูได้"</p>
+        </div>
+
+        <!-- Dashboard Content (แสดงเมื่อโหลดข้อมูลสำเร็จ) -->
+        <div id="dashboardContent" class="hidden space-y-6">
+            
+            <!-- KPI Cards Grid -->
+            <div id="kpiContainer" class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+                <!-- การ์ดสรุปผลจะถูกสร้างอัตโนมัติด้วย JS -->
+            </div>
+
+            <!-- Charts Section -->
+            <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+                <!-- กราฟหลัก (เส้น / แท่ง / แท่งต่อกัน) -->
+                <div class="lg:col-span-2 bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
+                    <div class="flex flex-wrap items-center justify-between gap-3 mb-4">
+                        <div>
+                            <h2 class="text-base sm:text-lg font-bold text-slate-800" id="mainChartTitle">สายทาง M9 MTC vs ETC vs M-Flow</h2>
+                            <p class="text-xs text-slate-500" id="mainChartSubtitle">แกน X: วันที่ (Column B)</p>
+                        </div>
+                        
+                        <!-- ปุ่มสลับประเภทกราฟ: เส้น (ค่าตั้งต้น) / แท่ง / แท่งต่อกัน -->
+                        <div class="inline-flex rounded-xl bg-slate-100 p-1 border border-slate-200">
+                            <button type="button" id="btnLineChart" onclick="setChartType('line')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-white text-indigo-600 shadow-sm transition-all">
+                                <i data-lucide="trending-up" class="w-4 h-4"></i>
+                                <span>กราฟเส้น</span>
+                            </button>
+                            <button type="button" id="btnBarChart" onclick="setChartType('bar')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                                <i data-lucide="bar-chart-3" class="w-4 h-4"></i>
+                                <span>กราฟแท่ง</span>
+                            </button>
+                            <button type="button" id="btnStackedChart" onclick="setChartType('stacked')" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all">
+                                <i data-lucide="layers" class="w-4 h-4"></i>
+                                <span>กราฟแท่งต่อกัน</span>
+                            </button>
+                        </div>
+                    </div>
+                    <div class="relative flex-1 min-h-[300px] w-full">
+                        <canvas id="mainChart"></canvas>
+                    </div>
+                </div>
+
+                <!-- กราฟสัดส่วน MTC vs M-Flow -->
+                <div class="bg-white p-5 sm:p-6 rounded-2xl border border-slate-200 shadow-sm flex flex-col">
+                    <div class="mb-4">
+                        <h2 class="text-base sm:text-lg font-bold text-slate-800">สัดส่วนตามช่องทาง</h2>
+                        <p class="text-xs text-slate-500" id="doughnutSubtitle">เปรียบเทียบสัดส่วนรวมตามตัวกรอง</p>
+                    </div>
+                    <div class="relative flex-1 min-h-[260px] flex items-center justify-center">
+                        <canvas id="doughnutChart"></canvas>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Data Table Section -->
+            <div class="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+                <div class="p-5 sm:p-6 border-b border-slate-200 flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+                    <div class="flex items-center gap-3">
+                        <div>
+                            <h2 class="text-base sm:text-lg font-bold text-slate-800 flex items-center gap-2">
+                                <span id="tableTitle">ตารางรายละเอียดข้อมูล (Sheet M9)</span>
+                                <span id="rowCountBadge" class="px-2.5 py-0.5 text-xs font-semibold bg-indigo-50 text-indigo-700 rounded-full">0 รายการ</span>
+                            </h2>
+                            <p class="text-xs text-slate-500 mt-0.5">ข้อมูลอัปเดตสดจาก Google Sheets</p>
+                        </div>
+                    </div>
+                    
+                    <div class="flex items-center gap-3">
+                        <!-- ช่องค้นหาในตาราง -->
+                        <div class="relative w-full sm:w-64">
+                            <div class="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none text-slate-400">
+                                <i data-lucide="search" class="w-4 h-4"></i>
+                            </div>
+                            <input type="text" id="searchInput" onkeyup="filterTableSearch()" placeholder="ค้นหาในตาราง..." class="block w-full pl-9 pr-3 py-2 text-sm bg-slate-50 border border-slate-200 rounded-xl focus:outline-none focus:ring-2 focus:ring-indigo-500 focus:bg-white transition-all">
+                        </div>
+
+                        <!-- ปุ่มเปิด/ปิดตาราง -->
+                        <button type="button" onclick="toggleTableVisibility()" id="toggleTableBtn" class="inline-flex items-center gap-1.5 px-3.5 py-2 text-sm font-medium rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 transition-colors whitespace-nowrap">
+                            <i data-lucide="chevron-down" id="toggleTableIcon" class="w-4 h-4 transition-transform duration-200"></i>
+                            <span id="toggleTableText">แสดงตาราง</span>
+                        </button>
+                    </div>
+                </div>
+
+                <div id="tableContainer" class="hidden overflow-x-auto max-h-[500px] border-t border-slate-100">
+                    <table class="min-w-full divide-y divide-slate-200 text-sm text-left">
+                        <thead id="tableHead" class="bg-slate-50 text-slate-600 font-semibold sticky top-0 z-10 shadow-sm">
+                            <!-- หัวตารางสร้างอัตโนมัติ -->
+                        </thead>
+                        <tbody id="tableBody" class="divide-y divide-slate-100 bg-white">
+                            <!-- ข้อมูลแถวสร้างอัตโนมัติ -->
+                        </tbody>
+                    </table>
+                </div>
+            </div>
+
+        </div>
+    </main>
+
+    <!-- Footer -->
+    <footer class="bg-white border-t border-slate-200 py-4 mt-8">
+        <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 flex flex-col sm:flex-row items-center justify-between text-xs text-slate-400 gap-2">
+            <p>เชื่อมต่อผ่าน Google Visualization JSONP Live Stream API</p>
+            <p>Spreadsheet ID: <span class="font-mono text-slate-500">1qk2PCwIpb4tr3sI26foXV7aLCorjxp_zj0hz5tWxOSU</span> | Sheet: <span id="footerSheetName" class="font-semibold text-slate-600">M9</span></p>
+        </div>
+    </footer>
+
+    <!-- Password Modal สำหรับยืนยันตัวตนก่อนเปิด Google Sheet -->
+    <div id="passwordModal" class="hidden fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/50 backdrop-blur-xs" role="dialog" aria-modal="true" aria-labelledby="passwordModalTitle">
+        <div class="w-full max-w-sm bg-white rounded-2xl border border-slate-200 shadow-xl p-6 space-y-4">
+            <div class="flex items-start justify-between gap-3">
+                <div class="flex items-center gap-3">
+                    <div class="p-2.5 rounded-xl bg-emerald-50 text-emerald-600">
+                        <i data-lucide="lock" class="w-5 h-5"></i>
+                    </div>
+                    <div>
+                        <h3 id="passwordModalTitle" class="text-base font-bold text-slate-800">ยืนยันรหัสผ่าน</h3>
+                        <p class="text-xs text-slate-500 mt-0.5">กรุณาใส่รหัสผ่านเพื่อเปิดหน้าแก้ไขข้อมูล</p>
+                    </div>
+                </div>
+                <button type="button" onclick="closePasswordModal()" class="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors" aria-label="ปิดหน้าต่าง">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <form id="passwordForm" onsubmit="verifyEditPassword(event)" class="space-y-3">
+                <div>
+                    <label for="editPasswordInput" class="block text-xs font-medium text-slate-700 mb-1">รหัสผ่าน</label>
+                    <input type="password" id="editPasswordInput" autocomplete="current-password" placeholder="กรอกรหัสผ่าน..." class="block w-full px-3.5 py-2.5 text-sm text-slate-800 bg-slate-50 border border-slate-300 rounded-xl focus:outline-none focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 focus:bg-white transition-all">
+                    <p id="passwordErrorMsg" class="hidden text-xs text-red-600 font-medium mt-1.5">รหัสผ่านไม่ถูกต้อง กรุณาลองใหม่อีกครั้ง</p>
+                </div>
+
+                <div class="flex items-center justify-end gap-2 pt-1">
+                    <button type="button" onclick="closePasswordModal()" class="px-4 py-2 text-xs sm:text-sm font-medium rounded-xl bg-slate-100 text-slate-700 hover:bg-slate-200 transition-colors">
+                        ยกเลิก
+                    </button>
+                    <button type="submit" class="px-4 py-2 text-xs sm:text-sm font-medium rounded-xl bg-emerald-600 text-white hover:bg-emerald-700 active:scale-95 transition-all shadow-sm">
+                        ยืนยัน
+                    </button>
+                </div>
+            </form>
+        </div>
+    </div>
+
+    <script>
+        // ==========================================
+        // 1. การตั้งค่าพื้นฐาน (Configuration)
+        // ==========================================
+        const SPREADSHEET_ID = '1qk2PCwIpb4tr3sI26foXV7aLCorjxp_zj0hz5tWxOSU';
+        const EDIT_ACCESS_PASSCODE = '15022565';
+        let currentSheetName = 'M9';
+
+        // ตัวแปรเก็บสถานะของแอปพลิเคชัน
+        let rawHeaders = [];
+        let allRows = [];
+        let filteredRows = [];
+        
+        // ฟังก์ชันตรวจสอบว่าเป็น Sheet M9 หรือไม่
+        function isM9Sheet() {
+            return currentSheetName.toUpperCase() === 'M9';
+        }
+
+        // กำหนด Index ของคอลัมน์ตามโครงสร้าง Sheet (A=0, B=1, C=2, D=3, E=4, F=5, G=6)
+        const COL_DAY = 1;     // Column B: วัน
+        const COL_MONTH = 2;   // Column C: เดือน
+        const COL_YEAR = 3;    // Column D: ปี
+        
+        // สำหรับ M81/M6: Column E = MTC, Column F = M-Flow
+        // สำหรับ M9: Column E = MTC, Column F = ETC, Column G = M-Flow
+        function getColMTC() { return 4; } // Column E
+        function getColETC() { return 5; } // Column F (เฉพาะ M9)
+        function getColMFlow() { return isM9Sheet() ? 6 : 5; } // Column G สำหรับ M9 หรือ Column F สำหรับ M81/M6
+        
+        let selectedMonth = '';
+        let currentChartType = 'line'; // ค่าตั้งต้นเป็นกราฟเส้น
+        let isTableOpen = false;       // ค่าตั้งต้นปิดตาราง
+
+        // อินสแตนซ์ของกราฟ Chart.js
+        let mainChartInstance = null;
+        let doughnutChartInstance = null;
+
+        // ==========================================
+        // 2. เทคนิค JSONP ดึงข้อมูลจาก Google Sheets
+        // ==========================================
+        function handleSheetChange() {
+            currentSheetName = document.getElementById('sheetSelector').value;
+            
+            // อัปเดตชื่อ Sheet ในส่วนต่างๆ ของ UI
+            document.title = `Dashboard ปริมาณจราจรรายวัน (${currentSheetName})`;
+            document.getElementById('headerTitle').textContent = `ปริมาณจราจร (รายวัน) ${currentSheetName}`;
+            document.getElementById('tableTitle').textContent = `ตารางรายละเอียดข้อมูล (Sheet ${currentSheetName})`;
+            document.getElementById('footerSheetName').textContent = currentSheetName;
+            document.getElementById('loadingText').textContent = `กำลังสตรีมข้อมูลผ่าน JSONP จาก Sheet ${currentSheetName}...`;
+            
+            // แสดงสถานะโหลดและรีเซ็ตการค้นหา
+            document.getElementById('searchInput').value = '';
+            document.getElementById('dashboardContent').classList.add('hidden');
+            document.getElementById('loadingState').classList.remove('hidden');
+            
+            fetchJSONPData(true);
+        }
+
+        function fetchJSONPData(isManual = false) {
+            const refreshIcon = document.getElementById('refreshIcon');
+            if (refreshIcon) refreshIcon.classList.add('animate-spin');
+
+            // ลบ script tag เก่าออกก่อนเพื่อป้องกัน memory leak
+            const oldScript = document.getElementById('gviz-jsonp-script');
+            if (oldScript) oldScript.remove();
+
+            // สร้างชื่อ Callback แบบไม่ซ้ำกันในแต่ละรอบ (Cache Busting)
+            const callbackName = 'gvizCallback_' + Date.now();
+            const targetSheet = currentSheetName;
+
+            // สร้างฟังก์ชันรับข้อมูลบน window
+            window[callbackName] = function(response) {
+                try {
+                    if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+                    
+                    // ป้องกันการอัปเดตทับหากผู้ใช้เปลี่ยนไปเลือก Sheet อื่นระหว่างรอโหลด
+                    if (targetSheet !== currentSheetName) return;
+                    
+                    if (!response || response.status === 'error') {
+                        const errMsg = response?.errors?.[0]?.detailed_message || `ไม่สามารถเข้าถึงข้อมูลได้ โปรดตรวจสอบชื่อ Sheet (${targetSheet}) หรือสิทธิ์การแชร์ไฟล์`;
+                        document.getElementById('loadingState').classList.add('hidden');
+                        showAlert('เกิดข้อผิดพลาดในการดึงข้อมูล', errMsg);
+                        return;
+                    }
+
+                    hideAlert();
+                    processSheetData(response.table);
+                    
+                    // อัปเดตเวลาล่าสุด
+                    const now = new Date();
+                    document.getElementById('lastUpdated').textContent = `สายทาง ${targetSheet} | อัปเดตล่าสุดเมื่อ: ${now.toLocaleTimeString('th-TH')} น.`;
+                } catch (err) {
+                    console.error('Error processing JSONP data:', err);
+                    document.getElementById('loadingState').classList.add('hidden');
+                    showAlert('เกิดข้อผิดพลาดในการประมวลผลข้อมูล', err.message);
+                } finally {
+                    // ล้างฟังก์ชัน callback หลังใช้งานเสร็จ
+                    delete window[callbackName];
+                }
+            };
+
+            // สร้าง URL ของ Google Visualization API พร้อมระบุ responseHandler
+            const url = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/gviz/tq?sheet=${encodeURIComponent(targetSheet)}&tqx=out:json;responseHandler:${callbackName}&_=${Date.now()}`;
+
+            const script = document.createElement('script');
+            script.id = 'gviz-jsonp-script';
+            script.src = url;
+            script.onerror = function() {
+                if (refreshIcon) refreshIcon.classList.remove('animate-spin');
+                document.getElementById('loadingState').classList.add('hidden');
+                showAlert(
+                    'ไม่สามารถเชื่อมต่อ Google Sheets ได้',
+                    'กรุณาตรวจสอบการเชื่อมต่ออินเทอร์เน็ต และตั้งค่าการแชร์ Google Sheet เป็น "ทุกคนที่มีลิงก์สามารถดูได้ (Anyone with the link can view)"'
+                );
+                delete window[callbackName];
+            };
+
+            document.body.appendChild(script);
+        }
+
+        // ==========================================
+        // 3. การประมวลผลและวิเคราะห์โครงสร้างข้อมูล
+        // ==========================================
+        function processSheetData(table) {
+            if (!table || !table.cols || !table.rows) return;
+
+            // 1. ดึงชื่อคอลัมน์ (Headers)
+            let cols = table.cols.map((col, idx) => col.label ? col.label.trim() : `คอลัมน์ ${idx + 1}`);
+            let rowsData = table.rows;
+
+            // ตรวจสอบว่า label ว่างทั้งหมดหรือไม่ (ถ้าว่าง แสดงว่าแถวแรกใน Sheet คือ Header)
+            const hasLabels = table.cols.some(c => c.label && c.label.trim() !== '');
+            if (!hasLabels && rowsData.length > 0) {
+                cols = rowsData[0].c.map((cell, idx) => (cell && cell.v !== null) ? String(cell.v).trim() : `คอลัมน์ ${idx + 1}`);
+                rowsData = rowsData.slice(1);
+            }
+
+            rawHeaders = cols;
+
+            // 2. แปลงข้อมูลแต่ละแถวให้อยู่ในรูปแบบที่ใช้งานง่าย
+            allRows = rowsData.map(row => {
+                return rawHeaders.map((_, colIdx) => {
+                    const cell = row.c ? row.c[colIdx] : null;
+                    if (!cell || cell.v === null || cell.v === undefined) {
+                        return { raw: '', formatted: '-', num: 0, isNum: false };
+                    }
+                    
+                    // จัดการกรณีเป็นวันที่จาก Google Sheets (Date(yyyy,mm,dd))
+                    if (typeof cell.v === 'string' && cell.v.startsWith('Date(')) {
+                        const formattedDate = cell.f || cell.v;
+                        return { raw: formattedDate, formatted: formattedDate, num: 0, isNum: false, isDate: true };
+                    }
+
+                    const isNumber = typeof cell.v === 'number';
+                    return {
+                        raw: cell.v,
+                        formatted: cell.f ? cell.f : (isNumber ? cell.v.toLocaleString('th-TH') : String(cell.v)),
+                        num: isNumber ? cell.v : parseFloat(String(cell.v).replace(/,/g, '')) || 0,
+                        isNum: isNumber || (!isNaN(parseFloat(String(cell.v).replace(/,/g, ''))) && isFinite(String(cell.v).replace(/,/g, '')))
+                    };
+                });
+            }).filter(row => row.some(cell => cell.raw !== '')); // กรองแถวว่างออก
+
+            if (allRows.length === 0) {
+                document.getElementById('loadingState').classList.add('hidden');
+                showAlert(`ไม่พบข้อมูลใน Sheet ${currentSheetName}`, 'ตารางไม่มีข้อมูล หรือข้อมูลยังไม่ได้ถูกบันทึก');
+                return;
+            }
+
+            // 3. สร้างตัวเลือกเดือน (Column C + D)
+            populateMonthDropdown();
+
+            // 4. แสดงผล Dashboard
+            document.getElementById('loadingState').classList.add('hidden');
+            document.getElementById('dashboardContent').classList.remove('hidden');
+
+            // อัปเดตการแสดงผลตามตัวกรอง
+            applyFilters();
+        }
+
+        // สร้างข้อความวันที่บนแกน X จาก Column B
+        function getDateLabelX(row) {
+            const d = row[COL_DAY]?.formatted !== '-' ? String(row[COL_DAY]?.formatted || '').trim() : '';
+            return d || 'ไม่ระบุวันที่';
+        }
+
+        // สร้างป้ายกำกับเดือน + ปี สำหรับตัวกรองรายเดือน เช่น "ม.ค. 2569" จาก Column C, D
+        function getMonthYearLabel(row) {
+            const m = row[COL_MONTH]?.formatted !== '-' ? String(row[COL_MONTH]?.formatted || '').trim() : '';
+            const y = row[COL_YEAR]?.formatted !== '-' ? String(row[COL_YEAR]?.formatted || '').trim() : '';
+            const combined = [m, y].filter(Boolean).join(' ');
+            return combined || 'ไม่ระบุเดือน';
+        }
+
+        // ==========================================
+        // 4. ระบบตัวกรองรายเดือนและการควบคุม UI
+        // ==========================================
+        function populateMonthDropdown() {
+            const monthSelector = document.getElementById('monthSelector');
+            const monthsSet = new Set();
+
+            allRows.forEach(row => {
+                const mLabel = getMonthYearLabel(row);
+                if (mLabel !== 'ไม่ระบุเดือน') monthsSet.add(mLabel);
+            });
+
+            // เติมรายการเดือน
+            const uniqueMonths = Array.from(monthsSet);
+            monthSelector.innerHTML = '';
+            uniqueMonths.forEach(month => {
+                const opt = document.createElement('option');
+                opt.value = month;
+                opt.textContent = month;
+                monthSelector.appendChild(opt);
+            });
+
+            // คำนวณหาชื่อเดือนและปีปัจจุบันในรูปแบบไทย เพื่อตั้งเป็นค่าตั้งต้น
+            const now = new Date();
+            const thaiMonths = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
+            const currentThaiMonthStr = thaiMonths[now.getMonth()];
+            const currentThaiYearNum = now.getFullYear() + 543;
+            const currentTargetMonthLabel = `${currentThaiMonthStr} ${currentThaiYearNum}`;
+
+            if (selectedMonth && uniqueMonths.includes(selectedMonth)) {
+                monthSelector.value = selectedMonth;
+            } else if (uniqueMonths.includes(currentTargetMonthLabel)) {
+                selectedMonth = currentTargetMonthLabel;
+                monthSelector.value = selectedMonth;
+            } else if (uniqueMonths.length > 0) {
+                selectedMonth = uniqueMonths[0];
+                monthSelector.value = selectedMonth;
+            } else {
+                selectedMonth = '';
+            }
+        }
+
+        function handleMonthChange() {
+            selectedMonth = document.getElementById('monthSelector').value;
+            applyFilters();
+        }
+
+        // เปิดหน้าต่างกรอกรหัสผ่านก่อนเปิด Google Sheet เพื่อแก้ไขข้อมูล
+        function openGoogleSheetForEdit() {
+            const modal = document.getElementById('passwordModal');
+            const input = document.getElementById('editPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+
+            if (errorMsg) errorMsg.classList.add('hidden');
+            if (input) {
+                input.value = '';
+                input.classList.remove('border-red-500', 'focus:ring-red-500');
+                input.classList.add('border-slate-300', 'focus:ring-emerald-500');
+            }
+            if (modal) {
+                modal.classList.remove('hidden');
+                setTimeout(() => input && input.focus(), 50);
+            }
+        }
+
+        // ปิดหน้าต่างกรอกรหัสผ่าน
+        function closePasswordModal() {
+            const modal = document.getElementById('passwordModal');
+            const input = document.getElementById('editPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+
+            if (errorMsg) errorMsg.classList.add('hidden');
+            if (input) input.value = '';
+            if (modal) modal.classList.add('hidden');
+        }
+
+        // ตรวจสอบรหัสผ่าน 15022565 ก่อนเปิดลิงก์แก้ไข Google Sheet
+        function verifyEditPassword(event) {
+            if (event) event.preventDefault();
+
+            const input = document.getElementById('editPasswordInput');
+            const errorMsg = document.getElementById('passwordErrorMsg');
+            const enteredCode = (input ? input.value : '').trim();
+
+            if (enteredCode === EDIT_ACCESS_PASSCODE) {
+                closePasswordModal();
+                const editUrl = `https://docs.google.com/spreadsheets/d/${SPREADSHEET_ID}/edit`;
+                window.open(editUrl, '_blank', 'noopener,noreferrer');
+            } else {
+                if (errorMsg) errorMsg.classList.remove('hidden');
+                if (input) {
+                    input.classList.remove('border-slate-300', 'focus:ring-emerald-500');
+                    input.classList.add('border-red-500', 'focus:ring-red-500');
+                    input.focus();
+                    input.select();
+                }
+            }
+        }
+
+        // ส่งออกข้อมูลที่ถูกกรองแล้วเป็นไฟล์ CSV รองรับภาษาไทย (UTF-8 BOM)
+        function exportTableToCSV() {
+            try {
+                if (!filteredRows || filteredRows.length === 0) {
+                    showAlert('ไม่มีข้อมูลสำหรับ Export', 'ไม่พบข้อมูลตามตัวกรองที่เลือกในขณะนี้');
+                    return;
+                }
+
+                const isM9 = isM9Sheet();
+                const idxMTC = getColMTC();
+                const idxETC = getColETC();
+                const idxMFlow = getColMFlow();
+
+                const mtcName = rawHeaders[idxMTC] || 'MTC';
+                const etcName = rawHeaders[idxETC] || 'ETC';
+                const mflowName = rawHeaders[idxMFlow] || 'M-Flow';
+
+                const headers = isM9
+                    ? ['#', 'วันที่', 'เดือน/ปี', mtcName, etcName, mflowName, 'รวมทั้งหมด']
+                    : ['#', 'วันที่', 'เดือน/ปี', mtcName, mflowName, 'รวมทั้งหมด'];
+
+                const escapeCSV = (val) => {
+                    const str = String(val ?? '');
+                    if (/[",\n\r]/.test(str)) {
+                        return `"${str.replace(/"/g, '""')}"`;
+                    }
+                    return str;
+                };
+
+                const csvLines = [headers.map(escapeCSV).join(',')];
+
+                filteredRows.forEach((row, idx) => {
+                    const dateLabel = getDateLabelX(row);
+                    const monthYearLabel = getMonthYearLabel(row);
+                    const mtcVal = row[idxMTC]?.num || 0;
+                    const etcVal = isM9 ? (row[idxETC]?.num || 0) : 0;
+                    const mflowVal = row[idxMFlow]?.num || 0;
+                    const rowTotal = mtcVal + etcVal + mflowVal;
+
+                    const rowCols = isM9
+                        ? [idx + 1, dateLabel, monthYearLabel, mtcVal, etcVal, mflowVal, rowTotal]
+                        : [idx + 1, dateLabel, monthYearLabel, mtcVal, mflowVal, rowTotal];
+
+                    csvLines.push(rowCols.map(escapeCSV).join(','));
+                });
+
+                const blob = new Blob(['\uFEFF' + csvLines.join('\n')], { type: 'text/csv;charset=utf-8;' });
+                const url = URL.createObjectURL(blob);
+                const link = document.createElement('a');
+                const monthSlug = (selectedMonth || 'ALL').replace(/\s+/g, '_');
+                link.href = url;
+                link.download = `traffic_${currentSheetName}_${monthSlug}.csv`;
+                document.body.appendChild(link);
+                link.click();
+                document.body.removeChild(link);
+                URL.revokeObjectURL(url);
+            } catch (err) {
+                console.error('Error exporting CSV:', err);
+                showAlert('ไม่สามารถส่งออกไฟล์ CSV ได้', err.message);
+            }
+        }
+
+        function applyFilters() {
+            filteredRows = allRows.filter(row => {
+                return !selectedMonth || (getMonthYearLabel(row) === selectedMonth);
+            });
+
+            updateKPICards();
+            renderCharts();
+            renderTable();
+        }
+
+        // สลับประเภทกราฟหลัก (เส้น / แท่ง / แท่งต่อกัน)
+        function setChartType(type) {
+            if (currentChartType === type) return;
+            currentChartType = type;
+
+            const btnLine = document.getElementById('btnLineChart');
+            const btnBar = document.getElementById('btnBarChart');
+            const btnStacked = document.getElementById('btnStackedChart');
+
+            const activeClass = 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg bg-white text-indigo-600 shadow-sm transition-all';
+            const inactiveClass = 'inline-flex items-center gap-1.5 px-3 py-1.5 text-xs sm:text-sm font-medium rounded-lg text-slate-600 hover:text-slate-900 transition-all';
+
+            btnLine.className = type === 'line' ? activeClass : inactiveClass;
+            btnBar.className = type === 'bar' ? activeClass : inactiveClass;
+            btnStacked.className = type === 'stacked' ? activeClass : inactiveClass;
+
+            renderCharts();
+        }
+
+        // สลับการเปิด/ปิดตารางรายละเอียด
+        function toggleTableVisibility() {
+            isTableOpen = !isTableOpen;
+            const container = document.getElementById('tableContainer');
+            const icon = document.getElementById('toggleTableIcon');
+            const text = document.getElementById('toggleTableText');
+
+            if (isTableOpen) {
+                container.classList.remove('hidden');
+                icon.style.transform = 'rotate(180deg)';
+                text.textContent = 'ซ่อนตาราง';
+            } else {
+                container.classList.add('hidden');
+                icon.style.transform = 'rotate(0deg)';
+                text.textContent = 'แสดงตาราง';
+            }
+        }
+
+        // ==========================================
+        // 5. การอัปเดต KPI Cards, กราฟ และตาราง
+        // ==========================================
+        function updateKPICards() {
+            const container = document.getElementById('kpiContainer');
+            container.innerHTML = '';
+
+            const isM9 = isM9Sheet();
+            const idxMTC = getColMTC();
+            const idxETC = getColETC();
+            const idxMFlow = getColMFlow();
+
+            // ปรับ Grid คอลัมน์ให้สมดุลระหว่าง M81/M6 (3 การ์ด) และ M9 (4 การ์ด)
+            container.className = isM9 
+                ? 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4' 
+                : 'grid grid-cols-1 sm:grid-cols-3 gap-4';
+
+            const sumMTC = filteredRows.reduce((acc, row) => acc + (row[idxMTC]?.num || 0), 0);
+            const sumETC = isM9 ? filteredRows.reduce((acc, row) => acc + (row[idxETC]?.num || 0), 0) : 0;
+            const sumMFlow = filteredRows.reduce((acc, row) => acc + (row[idxMFlow]?.num || 0), 0);
+            
+            const totalAll = sumMTC + sumETC + sumMFlow;
+            
+            const pctMTC = totalAll > 0 ? ((sumMTC / totalAll) * 100).toFixed(2) : '0.00';
+            const pctETC = totalAll > 0 ? ((sumETC / totalAll) * 100).toFixed(2) : '0.00';
+            const pctMFlow = totalAll > 0 ? ((sumMFlow / totalAll) * 100).toFixed(2) : '0.00';
+
+            const mtcName = rawHeaders[idxMTC] || 'MTC';
+            const etcName = rawHeaders[idxETC] || 'ETC';
+            const mflowName = rawHeaders[idxMFlow] || 'M-Flow';
+
+            let cardsHTML = `
+                <!-- Card 1: MTC (ธีมสีแดง) -->
+                <div class="bg-white p-5 rounded-2xl border-l-4 border-l-red-500 border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs sm:text-sm font-semibold text-red-600">${mtcName}</span>
+                        <div class="p-2 rounded-xl bg-red-50 text-red-600">
+                            <i data-lucide="car" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${sumMTC.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</span>
+                    </div>
+                    <p class="text-xs text-red-500 font-medium mt-1.5">คิดเป็น ${pctMTC}% ของทั้งหมด</p>
+                </div>
+            `;
+
+            if (isM9) {
+                cardsHTML += `
+                    <!-- Card 2: ETC (ธีมสีเหลือง) เฉพาะ M9 -->
+                    <div class="bg-white p-5 rounded-2xl border-l-4 border-l-amber-500 border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+                        <div class="flex items-center justify-between">
+                            <span class="text-xs sm:text-sm font-semibold text-amber-600">${etcName}</span>
+                            <div class="p-2 rounded-xl bg-amber-50 text-amber-600">
+                                <i data-lucide="tag" class="w-4 h-4"></i>
+                            </div>
+                        </div>
+                        <div class="mt-3 flex items-baseline gap-2">
+                            <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${sumETC.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</span>
+                        </div>
+                        <p class="text-xs text-amber-600 font-medium mt-1.5">คิดเป็น ${pctETC}% ของทั้งหมด</p>
+                    </div>
+                `;
+            }
+
+            cardsHTML += `
+                <!-- Card 3: M-Flow (ธีมสีน้ำเงิน) -->
+                <div class="bg-white p-5 rounded-2xl border-l-4 border-l-blue-600 border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs sm:text-sm font-semibold text-blue-600">${mflowName}</span>
+                        <div class="p-2 rounded-xl bg-blue-50 text-blue-600">
+                            <i data-lucide="zap" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${sumMFlow.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</span>
+                    </div>
+                    <p class="text-xs text-blue-600 font-medium mt-1.5">คิดเป็น ${pctMFlow}% ของทั้งหมด</p>
+                </div>
+
+                <!-- Card 4: ยอดรวมทั้งหมด -->
+                <div class="bg-white p-5 rounded-2xl border border-slate-200 shadow-sm hover:shadow-md transition-shadow">
+                    <div class="flex items-center justify-between">
+                        <span class="text-xs sm:text-sm font-medium text-slate-500">ยอดรวมทุกช่องทาง</span>
+                        <div class="p-2 rounded-xl bg-slate-100 text-slate-600">
+                            <i data-lucide="layers" class="w-4 h-4"></i>
+                        </div>
+                    </div>
+                    <div class="mt-3 flex items-baseline gap-2">
+                        <span class="text-2xl sm:text-3xl font-bold text-slate-900 tracking-tight">${totalAll.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</span>
+                    </div>
+                    <p class="text-xs text-slate-400 mt-1.5">${selectedMonth === 'ALL' ? 'รวมทุกเดือน' : `เดือน ${selectedMonth}`}</p>
+                </div>
+            `;
+
+            container.innerHTML = cardsHTML;
+            lucide.createIcons();
+        }
+
+        function renderCharts() {
+            const isM9 = isM9Sheet();
+            const idxMTC = getColMTC();
+            const idxETC = getColETC();
+            const idxMFlow = getColMFlow();
+
+            // จัดกลุ่มข้อมูลตามวันที่บนแกน X (เช่น "1 ม.ค. 2569")
+            const dateMap = new Map();
+
+            filteredRows.forEach(row => {
+                const dateLabel = getDateLabelX(row);
+                if (!dateMap.has(dateLabel)) {
+                    dateMap.set(dateLabel, { mtc: 0, etc: 0, mflow: 0 });
+                }
+                const entry = dateMap.get(dateLabel);
+                entry.mtc += (row[idxMTC]?.num || 0);
+                if (isM9) entry.etc += (row[idxETC]?.num || 0);
+                entry.mflow += (row[idxMFlow]?.num || 0);
+            });
+
+            const labels = Array.from(dateMap.keys());
+            const mtcValues = Array.from(dateMap.values()).map(v => v.mtc);
+            const etcValues = Array.from(dateMap.values()).map(v => v.etc);
+            const mflowValues = Array.from(dateMap.values()).map(v => v.mflow);
+
+            const mtcName = rawHeaders[idxMTC] || 'MTC';
+            const etcName = rawHeaders[idxETC] || 'ETC';
+            const mflowName = rawHeaders[idxMFlow] || 'M-Flow';
+
+            // อัปเดตหัวข้อกราฟ
+            if (isM9) {
+                document.getElementById('mainChartTitle').textContent = `สายทาง M9 ${mtcName} vs ${etcName} vs ${mflowName}`;
+            } else {
+                document.getElementById('mainChartTitle').textContent = `สายทาง ${currentSheetName} ${mtcName} vs ${mflowName}`;
+            }
+            document.getElementById('mainChartSubtitle').textContent = `${selectedMonth === 'ALL' ? 'แสดงรวมทุกเดือน' : `ประจำเดือน: ${selectedMonth}`}`;
+            document.getElementById('doughnutSubtitle').textContent = `สายทาง ${currentSheetName} | ${selectedMonth === 'ALL' ? 'รวมทุกเดือน' : `ประจำเดือน: ${selectedMonth}`}`;
+
+            // 1. Main Chart (กราฟเส้น / กราฟแท่ง / กราฟแท่งต่อกัน)
+            const ctxMain = document.getElementById('mainChart').getContext('2d');
+            if (mainChartInstance) mainChartInstance.destroy();
+
+            const isLine = currentChartType === 'line';
+            const isStacked = currentChartType === 'stacked';
+            const chartType = isLine ? 'line' : 'bar';
+
+            // ลำดับของข้อมูลใน Stacked Bar (ล่างสุด -> กลาง -> บนสุด):
+            // 1. MTC (ล่างสุด)
+            // 2. ETC (กลาง - เฉพาะ M9)
+            // 3. M-Flow (บนสุด)
+            let datasets = [
+                {
+                    label: mtcName,
+                    data: mtcValues,
+                    borderColor: '#ef4444', // สีแดง
+                    backgroundColor: isLine ? 'rgba(239, 68, 68, 0.12)' : (isStacked ? '#ef4444' : 'rgba(239, 68, 68, 0.85)'),
+                    pointBackgroundColor: '#ef4444',
+                    pointBorderColor: '#ffffff',
+                    pointRadius: isLine ? 4 : 0,
+                    pointHoverRadius: 6,
+                    borderWidth: isLine ? 2.5 : 0,
+                    borderRadius: isStacked ? 0 : (isLine ? 0 : 6),
+                    tension: 0.3,
+                    fill: isLine
+                }
+            ];
+
+            if (isM9) {
+                datasets.push({
+                    label: etcName,
+                    data: etcValues,
+                    borderColor: '#f59e0b', // สีเหลือง/ส้ม (Amber-500)
+                    backgroundColor: isLine ? 'rgba(245, 158, 11, 0.12)' : (isStacked ? '#f59e0b' : 'rgba(245, 158, 11, 0.85)'),
+                    pointBackgroundColor: '#f59e0b',
+                    pointBorderColor: '#ffffff',
+                    pointRadius: isLine ? 4 : 0,
+                    pointHoverRadius: 6,
+                    borderWidth: isLine ? 2.5 : 0,
+                    borderRadius: isStacked ? 0 : (isLine ? 0 : 6),
+                    tension: 0.3,
+                    fill: isLine
+                });
+            }
+
+            datasets.push({
+                label: mflowName,
+                data: mflowValues,
+                borderColor: '#2563eb', // สีน้ำเงิน
+                backgroundColor: isLine ? 'rgba(37, 99, 235, 0.12)' : (isStacked ? '#2563eb' : 'rgba(37, 99, 235, 0.85)'),
+                pointBackgroundColor: '#2563eb',
+                pointBorderColor: '#ffffff',
+                pointRadius: isLine ? 4 : 0,
+                pointHoverRadius: 6,
+                borderWidth: isLine ? 2.5 : 0,
+                borderRadius: isStacked ? { topLeft: 6, topRight: 6, bottomLeft: 0, bottomRight: 0 } : (isLine ? 0 : 6),
+                tension: 0.3,
+                fill: isLine
+            });
+
+            mainChartInstance = new Chart(ctxMain, {
+                type: chartType,
+                data: { labels: labels, datasets: datasets },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    interaction: { mode: 'index', intersect: false },
+                    plugins: {
+                        legend: {
+                            position: 'top',
+                            labels: { usePointStyle: true, padding: 16, font: { family: 'Prompt', size: 12, weight: '500' } }
+                        },
+                        tooltip: { backgroundColor: '#1e293b', padding: 12, cornerRadius: 8 }
+                    },
+                    scales: {
+                        y: {
+                            stacked: isStacked,
+                            beginAtZero: true,
+                            grid: { color: '#f1f5f9' },
+                            ticks: { font: { family: 'Inter', size: 11 }, color: '#64748b' }
+                        },
+                        x: {
+                            stacked: isStacked,
+                            grid: { display: false },
+                            ticks: { font: { family: 'Prompt', size: 11 }, color: '#475569', maxRotation: 45 }
+                        }
+                    }
+                }
+            });
+
+            // 2. Doughnut Chart สัดส่วนรวม
+            const totalMTC = mtcValues.reduce((a, b) => a + b, 0);
+            const totalETC = isM9 ? etcValues.reduce((a, b) => a + b, 0) : 0;
+            const totalMFlow = mflowValues.reduce((a, b) => a + b, 0);
+            const totalDoughnut = totalMTC + totalETC + totalMFlow;
+
+            const formatPct2 = (val) => totalDoughnut > 0 ? ((val / totalDoughnut) * 100).toFixed(2) : '0.00';
+
+            let doughnutLabels = [`${mtcName} (${formatPct2(totalMTC)}%)`];
+            let doughnutData = [totalMTC];
+            let doughnutColors = ['#ef4444'];
+            let doughnutHover = ['#dc2626'];
+
+            if (isM9) {
+                doughnutLabels.push(`${etcName} (${formatPct2(totalETC)}%)`);
+                doughnutData.push(totalETC);
+                doughnutColors.push('#f59e0b');
+                doughnutHover.push('#d97706');
+            }
+
+            doughnutLabels.push(`${mflowName} (${formatPct2(totalMFlow)}%)`);
+            doughnutData.push(totalMFlow);
+            doughnutColors.push('#2563eb');
+            doughnutHover.push('#1d4ed8');
+
+            const ctxDoughnut = document.getElementById('doughnutChart').getContext('2d');
+            if (doughnutChartInstance) doughnutChartInstance.destroy();
+
+            doughnutChartInstance = new Chart(ctxDoughnut, {
+                type: 'doughnut',
+                data: {
+                    labels: doughnutLabels,
+                    datasets: [{
+                        data: doughnutData,
+                        backgroundColor: doughnutColors,
+                        hoverBackgroundColor: doughnutHover,
+                        borderWidth: 3,
+                        borderColor: '#ffffff'
+                    }]
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    cutout: '65%',
+                    plugins: {
+                        legend: { position: 'bottom', labels: { boxWidth: 14, padding: 16, font: { family: 'Prompt', size: 12 }, color: '#334155' } },
+                        tooltip: {
+                            backgroundColor: '#1e293b',
+                            padding: 10,
+                            cornerRadius: 8,
+                            callbacks: {
+                                label: function(context) {
+                                    const val = Number(context.parsed || 0);
+                                    const pct = totalDoughnut > 0 ? ((val / totalDoughnut) * 100).toFixed(2) : '0.00';
+                                    return ` ${context.label.replace(/\s*\([^)]*%\)$/, '')}: ${val.toLocaleString('th-TH', { maximumFractionDigits: 2 })} (${pct}%)`;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+        }
+
+        function renderTable() {
+            const thead = document.getElementById('tableHead');
+            const tbody = document.getElementById('tableBody');
+            const searchTerm = document.getElementById('searchInput').value.toLowerCase().trim();
+            const isM9 = isM9Sheet();
+
+            const idxMTC = getColMTC();
+            const idxETC = getColETC();
+            const idxMFlow = getColMFlow();
+
+            const displayRows = searchTerm 
+                ? filteredRows.filter(row => getDateLabelX(row).toLowerCase().includes(searchTerm))
+                : filteredRows;
+
+            document.getElementById('rowCountBadge').textContent = `${displayRows.length.toLocaleString('th-TH')} รายการ`;
+
+            const mtcName = rawHeaders[idxMTC] || 'MTC';
+            const etcName = rawHeaders[idxETC] || 'ETC';
+            const mflowName = rawHeaders[idxMFlow] || 'M-Flow';
+
+            // สร้างหัวตาราง
+            let headHTML = `
+                <tr>
+                    <th class="px-4 py-3.5 text-xs uppercase tracking-wider text-slate-500 w-12 text-center">#</th>
+                    <th class="px-4 py-3.5 text-xs uppercase tracking-wider text-slate-700 text-left whitespace-nowrap">วันที่ (Col B)</th>
+                    <th class="px-4 py-3.5 text-xs uppercase tracking-wider text-red-600 text-right whitespace-nowrap">${mtcName} (Col E)</th>
+            `;
+
+            if (isM9) {
+                headHTML += `<th class="px-4 py-3.5 text-xs uppercase tracking-wider text-amber-600 text-right whitespace-nowrap">${etcName} (Col F)</th>`;
+            }
+
+            headHTML += `
+                    <th class="px-4 py-3.5 text-xs uppercase tracking-wider text-blue-600 text-right whitespace-nowrap">${mflowName} (${isM9 ? 'Col G' : 'Col F'})</th>
+                    <th class="px-4 py-3.5 text-xs uppercase tracking-wider text-slate-700 text-right whitespace-nowrap">รวมทั้งหมด</th>
+                </tr>
+            `;
+            thead.innerHTML = headHTML;
+
+            if (displayRows.length === 0) {
+                tbody.innerHTML = `
+                    <tr>
+                        <td colspan="${isM9 ? 6 : 5}" class="px-4 py-12 text-center text-slate-400">
+                            ไม่พบข้อมูลที่ตรงกับเงื่อนไขการค้นหา
+                        </td>
+                    </tr>
+                `;
+                return;
+            }
+
+            tbody.innerHTML = displayRows.map((row, rowIndex) => {
+                const dateLabel = getDateLabelX(row);
+                const mtcVal = row[idxMTC]?.num || 0;
+                const etcVal = isM9 ? (row[idxETC]?.num || 0) : 0;
+                const mflowVal = row[idxMFlow]?.num || 0;
+                const rowTotal = mtcVal + etcVal + mflowVal;
+
+                let rowHTML = `
+                    <tr class="hover:bg-slate-50/80 transition-colors">
+                        <td class="px-4 py-3 text-xs text-slate-400 text-center font-mono">${rowIndex + 1}</td>
+                        <td class="px-4 py-3 whitespace-nowrap font-medium text-slate-800">${dateLabel}</td>
+                        <td class="px-4 py-3 whitespace-nowrap text-right font-mono font-semibold text-red-600 bg-red-50/30">${mtcVal.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</td>
+                `;
+
+                if (isM9) {
+                    rowHTML += `<td class="px-4 py-3 whitespace-nowrap text-right font-mono font-semibold text-amber-600 bg-amber-50/30">${etcVal.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</td>`;
+                }
+
+                rowHTML += `
+                        <td class="px-4 py-3 whitespace-nowrap text-right font-mono font-semibold text-blue-600 bg-blue-50/30">${mflowVal.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</td>
+                        <td class="px-4 py-3 whitespace-nowrap text-right font-mono font-bold text-slate-800">${rowTotal.toLocaleString('th-TH', { maximumFractionDigits: 2 })}</td>
+                    </tr>
+                `;
+                return rowHTML;
+            }).join('');
+        }
+
+        function filterTableSearch() {
+            renderTable();
+        }
+
+        // ==========================================
+        // 6. การจัดการ Alert
+        // ==========================================
+        function showAlert(title, message) {
+            const box = document.getElementById('alertBox');
+            document.getElementById('alertTitle').textContent = title;
+            document.getElementById('alertMessage').textContent = message;
+            box.classList.remove('hidden');
+        }
+
+        function hideAlert() {
+            document.getElementById('alertBox').classList.add('hidden');
+        }
+
+        // ==========================================
+        // 7. เริ่มต้นทำงานเมื่อโหลดหน้าเว็บ
+        // ==========================================
+        window.onload = function() {
+            lucide.createIcons();
+            fetchJSONPData();
+        };
+    </script>
+</body>
+</html>
